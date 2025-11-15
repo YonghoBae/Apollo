@@ -7,6 +7,7 @@
 // lib includes
 #include <boost/log/common.hpp>
 #include <boost/log/sinks.hpp>
+#include <functional>
 
 using text_sink = boost::log::sinks::asynchronous_sink<boost::log::sinks::text_ostream_backend>;
 
@@ -101,26 +102,59 @@ namespace logging {
   template<typename T>
   class min_max_avg_periodic_logger {
   public:
-    min_max_avg_periodic_logger(boost::log::sources::severity_logger<int> &severity, std::string_view message, std::string_view units, std::chrono::seconds interval_in_seconds = std::chrono::seconds(20)):
-        severity(severity),
+    using StatsCallback = std::function<void(
+        const std::string& metric_key,
+        double min_value,
+        double max_value,
+        double avg_value)>;
+
+    min_max_avg_periodic_logger(
+        boost::log::sources::severity_logger<int> &severity,
+        std::string_view message,
+        std::string_view units,
+        std::chrono::seconds interval_in_seconds = std::chrono::seconds(20),
+        std::string metric_key = "",
+        StatsCallback stats_callback = nullptr)
+      : severity(severity),
         message(message),
         units(units),
         interval(interval_in_seconds),
-        enabled(config::sunshine.min_log_level <= severity.default_severity()) {
+        enabled(config::sunshine.min_log_level <= severity.default_severity()),
+        metric_key(std::move(metric_key)),
+        stats_callback(std::move(stats_callback)) {
     }
 
     void collect_and_log(const T &value) {
-      if (enabled) {
-        auto print_info = [&](const T &min_value, const T &max_value, double avg_value) {
-          auto f = stat_trackers::two_digits_after_decimal();
-          if constexpr (std::is_floating_point_v<T>) {
-            BOOST_LOG(severity.get()) << message << " (min/max/avg): " << f % min_value << units << "/" << f % max_value << units << "/" << f % avg_value << units;
-          } else {
-            BOOST_LOG(severity.get()) << message << " (min/max/avg): " << min_value << units << "/" << max_value << units << "/" << f % avg_value << units;
-          }
-        };
-        tracker.collect_and_callback_on_interval(value, print_info, interval);
+      if (!enabled) {
+        return;
       }
+
+      auto print_info = [&](const T &min_value,
+                            const T &max_value,
+                            double avg_value) {
+        auto f = stat_trackers::two_digits_after_decimal();
+
+        if constexpr (std::is_floating_point_v<T>) {
+          BOOST_LOG(severity.get())
+            << message << " (min/max/avg): "
+            << f % min_value << units << "/"
+            << f % max_value << units << "/"
+            << f % avg_value << units;
+        } else {
+          BOOST_LOG(severity.get())
+            << message << " (min/max/avg): "
+            << min_value << units << "/"
+            << max_value << units << "/"
+            << f % avg_value << units;
+        }
+
+        // 🔹 여기서 metrics 콜백으로도 흘려보냄
+        if (stats_callback && !metric_key.empty()) {
+          stats_callback(metric_key, min_value, max_value, avg_value);
+        }
+      };
+
+      tracker.collect_and_callback_on_interval(value, print_info, interval);
     }
 
     void collect_and_log(std::function<T()> func) {
@@ -146,7 +180,12 @@ namespace logging {
     std::chrono::seconds interval;
     bool enabled;
     stat_trackers::min_max_avg_tracker<T> tracker;
+
+    // 🔹 metrics용 멤버
+    std::string metric_key;
+    StatsCallback stats_callback;
   };
+
 
   /**
    * @brief A helper class for tracking and logging short time intervals across a period of time
@@ -165,8 +204,12 @@ namespace logging {
    */
   class time_delta_periodic_logger {
   public:
-    time_delta_periodic_logger(boost::log::sources::severity_logger<int> &severity, std::string_view message, std::chrono::seconds interval_in_seconds = std::chrono::seconds(20)):
-        logger(severity, message, "ms", interval_in_seconds) {
+    time_delta_periodic_logger(boost::log::sources::severity_logger<int> &severity,
+                               std::string_view message,
+                               std::chrono::seconds interval_in_seconds = std::chrono::seconds(20),
+                               std::string metric_key = "",
+                               typename min_max_avg_periodic_logger<double>::StatsCallback stats_callback = nullptr):
+        logger(severity, message, "ms", interval_in_seconds, std::move(metric_key), std::move(stats_callback)) {
     }
 
     void first_point(const std::chrono::steady_clock::time_point &point) {

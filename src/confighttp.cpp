@@ -25,6 +25,7 @@
 #include <Simple-Web-Server/server_https.hpp>
 
 // local includes
+#include "apollo_metrics.h"
 #include "config.h"
 #include "confighttp.h"
 #include "crypto.h"
@@ -1554,6 +1555,12 @@ namespace confighttp {
     server.resource["^/api/clients/disconnect$"]["POST"] = disconnect;
     server.resource["^/api/covers/upload$"]["POST"] = uploadCover;
     server.resource["^/images/apollo.ico$"]["GET"] = getFaviconImage;
+    server.resource["^/metrics/?$"]["GET"] =
+      [](resp_https_t response, req_https_t /*request*/) {
+        const auto body = apollo_metrics::render_prometheus_metrics();
+        response->write(SimpleWeb::StatusCode::success_ok, body,
+                        {{"Content-Type", "text/plain; version=0.0.4"}});
+      };
     server.resource["^/images/logo-apollo-45.png$"]["GET"] = getApolloLogoImage;
     server.resource["^/assets\\/.+$"]["GET"] = getNodeModules;
     server.config.reuse_address = true;

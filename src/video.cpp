@@ -19,6 +19,7 @@ extern "C" {
 }
 
 // local includes
+#include "apollo_metrics.h"
 #include "process.h"
 #include "cbs.h"
 #include "config.h"
@@ -41,6 +42,24 @@ extern "C" {
 using namespace std::literals;
 
 namespace video {
+
+namespace {
+
+void log_stats_to_metrics(const std::string& metric_key,
+                          double min_ms,
+                          double max_ms,
+                          double avg_ms) {
+  apollo_metrics::ApolloMetrics::instance().update_summary(metric_key, min_ms, max_ms, avg_ms);
+}
+
+logging::time_delta_periodic_logger g_encode_time_logger(
+    logging::debug,
+    "Video: encode latency",
+    std::chrono::seconds(20),
+    "apollo_encode_time_ms",
+    log_stats_to_metrics);
+
+}  // namespace
 
   /**
    * @brief Check if we can allow probing for the encoders.
@@ -1499,13 +1518,17 @@ namespace video {
   }
 
   int encode(int64_t frame_nr, encode_session_t &session, safe::mail_raw_t::queue_t<packet_t> &packets, void *channel_data, std::optional<std::chrono::steady_clock::time_point> frame_timestamp) {
+    g_encode_time_logger.first_point_now();
+
+    int result = -1;
     if (auto avcodec_session = dynamic_cast<avcodec_encode_session_t *>(&session)) {
-      return encode_avcodec(frame_nr, *avcodec_session, packets, channel_data, frame_timestamp);
+      result = encode_avcodec(frame_nr, *avcodec_session, packets, channel_data, frame_timestamp);
     } else if (auto nvenc_session = dynamic_cast<nvenc_encode_session_t *>(&session)) {
-      return encode_nvenc(frame_nr, *nvenc_session, packets, channel_data, frame_timestamp);
+      result = encode_nvenc(frame_nr, *nvenc_session, packets, channel_data, frame_timestamp);
     }
 
-    return -1;
+    g_encode_time_logger.second_point_now_and_log();
+    return result;
   }
 
   std::unique_ptr<avcodec_encode_session_t> make_avcodec_encode_session(
