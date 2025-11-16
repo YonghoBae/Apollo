@@ -71,6 +71,13 @@ private:
   std::map<std::string, SummaryMetric> summaries_;
 };
 
+inline void record_summary_metric(const std::string& key,
+                                  double min_ms,
+                                  double max_ms,
+                                  double avg_ms) {
+  ApolloMetrics::instance().update_summary(key, min_ms, max_ms, avg_ms);
+}
+
 // /metrics 응답 본문을 만들어 반환
 std::string render_prometheus_metrics();
 

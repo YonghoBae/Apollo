@@ -20,6 +20,7 @@ extern "C" {
 #include <boost/endian/buffers.hpp>
 
 // local includes
+#include "apollo_metrics.h"
 #include "config.h"
 #include "globals.h"
 #include "input.h"
@@ -36,6 +37,23 @@ extern "C" {
 using namespace std::literals;
 
 namespace input {
+
+namespace {
+  logging::min_max_avg_periodic_logger<double> g_input_queue_depth_logger(
+    debug,
+    "Input: pending queue depth",
+    " entries",
+    std::chrono::seconds(20),
+    "apollo_input_queue_depth",
+    apollo_metrics::record_summary_metric);
+
+  logging::time_delta_periodic_logger g_input_processing_latency_logger(
+    debug,
+    "Input: passthrough processing latency",
+    std::chrono::seconds(20),
+    "apollo_input_processing_latency_ms",
+    apollo_metrics::record_summary_metric);
+}  // namespace
 
   constexpr auto MAX_GAMEPADS = std::min((std::size_t) platf::MAX_GAMEPADS, sizeof(std::int16_t) * 8);
 #define DISABLE_LEFT_BUTTON_DELAY ((thread_pool_util::ThreadPool::task_id_t) 0x01)
@@ -1482,6 +1500,7 @@ namespace input {
     // 'entry' backs the 'payload' pointer, so they must remain in scope together
     std::vector<uint8_t> entry;
     PNV_INPUT_HEADER payload;
+    size_t queue_depth = 0;
 
     // Lock the input queue while batching, but release it before sending
     // the input to the OS. This avoids potentially lengthy lock contention
@@ -1493,6 +1512,8 @@ namespace input {
       if (input->input_queue.empty()) {
         return;
       }
+
+      queue_depth = input->input_queue.size();
 
       // Pop off the first entry, which we will send
       entry = input->input_queue.front();
@@ -1518,6 +1539,9 @@ namespace input {
         }
       }
     }
+
+    g_input_queue_depth_logger.collect_and_log(static_cast<double>(queue_depth));
+    g_input_processing_latency_logger.first_point_now();
 
     // Print the final input packet
     input::print((void *) payload);
@@ -1569,6 +1593,8 @@ namespace input {
         passthrough(input, (PSS_CONTROLLER_BATTERY_PACKET) payload);
         break;
     }
+
+    g_input_processing_latency_logger.second_point_now_and_log();
   }
 
   /**

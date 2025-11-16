@@ -20,6 +20,7 @@ extern "C" {
 }
 
 // local includes
+#include "apollo_metrics.h"
 #include "config.h"
 #include "crypto.h"
 #include "display_device.h"
@@ -1332,11 +1333,32 @@ namespace stream {
     // Video traffic is sent on this thread
     platf::adjust_thread_priority(platf::thread_priority_e::high);
 
-    logging::min_max_avg_periodic_logger<double> frame_processing_latency_logger(debug, "Frame processing latency", "ms");
+    logging::min_max_avg_periodic_logger<double> frame_processing_latency_logger(
+      debug,
+      "Frame processing latency",
+      "ms",
+      std::chrono::seconds(20),
+      "apollo_frame_processing_latency_ms",
+      apollo_metrics::record_summary_metric);
 
-    logging::time_delta_periodic_logger frame_send_batch_latency_logger(debug, "Network: each send_batch() latency");
-    logging::time_delta_periodic_logger frame_fec_latency_logger(debug, "Network: each FEC block latency");
-    logging::time_delta_periodic_logger frame_network_latency_logger(debug, "Network: frame's overall network latency");
+    logging::time_delta_periodic_logger frame_send_batch_latency_logger(
+      debug,
+      "Network: each send_batch() latency",
+      std::chrono::seconds(20),
+      "apollo_network_send_batch_latency_ms",
+      apollo_metrics::record_summary_metric);
+    logging::time_delta_periodic_logger frame_fec_latency_logger(
+      debug,
+      "Network: each FEC block latency",
+      std::chrono::seconds(20),
+      "apollo_network_fec_block_latency_ms",
+      apollo_metrics::record_summary_metric);
+    logging::time_delta_periodic_logger frame_network_latency_logger(
+      debug,
+      "Network: frame's overall network latency",
+      std::chrono::seconds(20),
+      "apollo_network_frame_latency_ms",
+      apollo_metrics::record_summary_metric);
 
     crypto::aes_t iv(12);
 

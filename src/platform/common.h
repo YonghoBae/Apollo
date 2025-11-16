@@ -6,6 +6,7 @@
 
 // standard includes
 #include <bitset>
+#include <chrono>
 #include <filesystem>
 #include <functional>
 #include <mutex>
@@ -21,6 +22,7 @@
 #endif
 
 // local includes
+#include "src/apollo_metrics.h"
 #include "src/config.h"
 #include "src/logging.h"
 #include "src/thread_safe.h"
@@ -542,7 +544,12 @@ namespace platf {
 
   protected:
     // collect capture timing data (at loglevel debug)
-    logging::time_delta_periodic_logger sleep_overshoot_logger = {debug, "Frame capture sleep overshoot"};
+    logging::time_delta_periodic_logger sleep_overshoot_logger = {
+      debug,
+      "Frame capture sleep overshoot",
+      std::chrono::seconds(20),
+      "apollo_capture_sleep_overshoot_ms",
+      apollo_metrics::record_summary_metric};
   };
 
   class mic_t {

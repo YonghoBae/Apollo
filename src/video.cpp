@@ -45,19 +45,12 @@ namespace video {
 
 namespace {
 
-void log_stats_to_metrics(const std::string& metric_key,
-                          double min_ms,
-                          double max_ms,
-                          double avg_ms) {
-  apollo_metrics::ApolloMetrics::instance().update_summary(metric_key, min_ms, max_ms, avg_ms);
-}
-
 logging::time_delta_periodic_logger g_encode_time_logger(
-    logging::debug,
+    debug,
     "Video: encode latency",
     std::chrono::seconds(20),
     "apollo_encode_time_ms",
-    log_stats_to_metrics);
+    apollo_metrics::record_summary_metric);
 
 }  // namespace
 

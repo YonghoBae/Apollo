@@ -5,12 +5,14 @@
 #pragma once
 
 // lib includes
+#include <chrono>
 #include <ffnvcodec/nvEncodeAPI.h>
 
 // local includes
 #include "nvenc_colorspace.h"
 #include "nvenc_config.h"
 #include "nvenc_encoded_frame.h"
+#include "src/apollo_metrics.h"
 #include "src/logging.h"
 #include "src/video.h"
 
@@ -148,7 +150,13 @@ namespace nvenc {
       uint64_t last_encoded_frame_index = 0;
       bool rfi_needs_confirmation = false;
       std::pair<uint64_t, uint64_t> last_rfi_range;
-      logging::min_max_avg_periodic_logger<double> frame_size_logger = {debug, "NvEnc: encoded frame sizes in kB", ""};
+      logging::min_max_avg_periodic_logger<double> frame_size_logger = {
+        debug,
+        "NvEnc: encoded frame sizes in kB",
+        "kB",
+        std::chrono::seconds(20),
+        "apollo_nvenc_frame_size_kb",
+        apollo_metrics::record_summary_metric};
     } encoder_state;
   };
 

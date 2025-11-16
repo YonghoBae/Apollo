@@ -119,37 +119,39 @@ namespace logging {
         message(message),
         units(units),
         interval(interval_in_seconds),
-        enabled(config::sunshine.min_log_level <= severity.default_severity()),
+        logging_enabled(config::sunshine.min_log_level <= severity.default_severity()),
+        metrics_enabled(stats_callback != nullptr && !metric_key.empty()),
         metric_key(std::move(metric_key)),
         stats_callback(std::move(stats_callback)) {
     }
 
     void collect_and_log(const T &value) {
-      if (!enabled) {
+      if (!is_enabled()) {
         return;
       }
 
       auto print_info = [&](const T &min_value,
                             const T &max_value,
                             double avg_value) {
-        auto f = stat_trackers::two_digits_after_decimal();
+        if (logging_enabled) {
+          auto f = stat_trackers::two_digits_after_decimal();
 
-        if constexpr (std::is_floating_point_v<T>) {
-          BOOST_LOG(severity.get())
-            << message << " (min/max/avg): "
-            << f % min_value << units << "/"
-            << f % max_value << units << "/"
-            << f % avg_value << units;
-        } else {
-          BOOST_LOG(severity.get())
-            << message << " (min/max/avg): "
-            << min_value << units << "/"
-            << max_value << units << "/"
-            << f % avg_value << units;
+          if constexpr (std::is_floating_point_v<T>) {
+            BOOST_LOG(severity.get())
+              << message << " (min/max/avg): "
+              << f % min_value << units << "/"
+              << f % max_value << units << "/"
+              << f % avg_value << units;
+          } else {
+            BOOST_LOG(severity.get())
+              << message << " (min/max/avg): "
+              << min_value << units << "/"
+              << max_value << units << "/"
+              << f % avg_value << units;
+          }
         }
 
-        // 🔹 여기서 metrics 콜백으로도 흘려보냄
-        if (stats_callback && !metric_key.empty()) {
+        if (metrics_enabled) {
           stats_callback(metric_key, min_value, max_value, avg_value);
         }
       };
@@ -158,19 +160,19 @@ namespace logging {
     }
 
     void collect_and_log(std::function<T()> func) {
-      if (enabled) {
+      if (is_enabled()) {
         collect_and_log(func());
       }
     }
 
     void reset() {
-      if (enabled) {
+      if (is_enabled()) {
         tracker.reset();
       }
     }
 
     bool is_enabled() const {
-      return enabled;
+      return logging_enabled || metrics_enabled;
     }
 
   private:
@@ -178,7 +180,8 @@ namespace logging {
     std::string message;
     std::string units;
     std::chrono::seconds interval;
-    bool enabled;
+    bool logging_enabled;
+    bool metrics_enabled;
     stat_trackers::min_max_avg_tracker<T> tracker;
 
     // 🔹 metrics용 멤버
